@@ -187,4 +187,43 @@ class AuthController extends Controller
             ? redirect()->route('login')->with('success', __($status))
             : back()->withErrors(['email' => [__($status)]]);
     }
+
+    public function demoLogin(Request $request)
+    {
+        if (!config('uptoware.demo_mode')) {
+            abort(404);
+        }
+
+        $validated = $request->validate([
+            'role' => 'required|in:admin,lead_therapist,therapist,receptionist,parent',
+        ]);
+
+        $demoProfiles = [
+            'admin' => ['email' => 'admin@specialcare.com', 'name' => 'Admin Director', 'is_owner' => true],
+            'lead_therapist' => ['email' => 'lead@specialcare.com', 'name' => 'Ananya Roy (Lead Therapist)', 'is_owner' => false],
+            'therapist' => ['email' => 'priya@specialcare.com', 'name' => 'Dr. Priya Sharma (Therapist)', 'is_owner' => false],
+            'receptionist' => ['email' => 'reception@specialcare.com', 'name' => 'Front Desk Receptionist', 'is_owner' => false],
+            'parent' => ['email' => 'parent@specialcare.com', 'name' => 'Rajesh Gupta (Parent)', 'is_owner' => false],
+        ];
+
+        $profile = $demoProfiles[$validated['role']];
+        $user = User::firstOrCreate(
+            ['email' => $profile['email']],
+            [
+                'name' => $profile['name'],
+                'password' => Hash::make(Str::random(24)),
+                'role' => $validated['role'],
+                'is_owner' => $profile['is_owner'],
+                'is_active' => true,
+            ]
+        );
+
+        Auth::login($user);
+        $request->session()->regenerate();
+        ActivityLog::record('login', "Demo 1-click login as {$user->name} ({$user->role})", $user, [], $user->id);
+
+        return $user->isParent()
+            ? redirect()->route('parent.progress')->with('success', "Signed in as {$user->name}")
+            : redirect()->route('dashboard')->with('success', "Signed in as {$user->name}");
+    }
 }

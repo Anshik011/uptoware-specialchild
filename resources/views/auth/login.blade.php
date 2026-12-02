@@ -66,6 +66,29 @@
                     Sign In
                 </button>
             </form>
+
+            @if(config('uptoware.demo_mode'))
+                <div class="mt-6 pt-5 border-t border-slate-200">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center mb-3">1-Click Demo Access by Role</p>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        @foreach([
+                            ['role' => 'admin', 'label' => 'Admin', 'cls' => 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'],
+                            ['role' => 'lead_therapist', 'label' => 'Lead Therapist', 'cls' => 'bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100'],
+                            ['role' => 'therapist', 'label' => 'Therapist', 'cls' => 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'],
+                            ['role' => 'receptionist', 'label' => 'Receptionist', 'cls' => 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'],
+                            ['role' => 'parent', 'label' => 'Parent', 'cls' => 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100'],
+                        ] as $demo)
+                            <form method="POST" action="{{ route('login.demo') }}">
+                                @csrf
+                                <input type="hidden" name="role" value="{{ $demo['role'] }}">
+                                <button type="submit" class="w-full py-2 px-2.5 rounded-xl border text-xs font-bold transition {{ $demo['cls'] }}">
+                                    {{ $demo['label'] }}
+                                </button>
+                            </form>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
         </div>
 
         <p class="mt-6 text-center text-xs text-slate-400">
