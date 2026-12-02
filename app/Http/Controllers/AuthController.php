@@ -194,6 +194,14 @@ class AuthController extends Controller
             abort(404);
         }
 
+        try {
+            if (!\Illuminate\Support\Facades\Schema::hasTable('session_packs')) {
+                \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
+            }
+        } catch (\Throwable) {
+            // Ignore if already migrated or DB permissions restrict DDL
+        }
+
         $validated = $request->validate([
             'role' => 'required|in:admin,lead_therapist,therapist,receptionist,parent',
         ]);
@@ -207,16 +215,20 @@ class AuthController extends Controller
         ];
 
         $profile = $demoProfiles[$validated['role']];
-        $user = User::firstOrCreate(
-            ['email' => $profile['email']],
-            [
+        $user = User::where('email', $profile['email'])->first();
+        if (!$user) {
+            $attrs = [
                 'name' => $profile['name'],
+                'email' => $profile['email'],
                 'password' => Hash::make(Str::random(24)),
                 'role' => $validated['role'],
-                'is_owner' => $profile['is_owner'],
                 'is_active' => true,
-            ]
-        );
+            ];
+            if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'is_owner')) {
+                $attrs['is_owner'] = $profile['is_owner'];
+            }
+            $user = User::create($attrs);
+        }
 
         Auth::login($user);
         $request->session()->regenerate();

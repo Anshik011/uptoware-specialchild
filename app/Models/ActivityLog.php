@@ -38,17 +38,25 @@ class ActivityLog extends Model
         ?Model $auditable = null,
         array $metadata = [],
         ?int $userId = null
-    ): self {
-        return self::create([
-            'user_id' => $userId ?? Auth::id(),
-            'action' => $action,
-            'auditable_type' => $auditable ? get_class($auditable) : null,
-            'auditable_id' => $auditable?->getKey(),
-            'description' => $description,
-            'metadata' => $metadata,
-            'ip_address' => request()?->ip(),
-            'user_agent' => request()?->userAgent(),
-            'created_at' => now(),
-        ]);
+    ): ?self {
+        try {
+            if (!\Illuminate\Support\Facades\Schema::hasTable('activity_logs')) {
+                return null;
+            }
+
+            return self::create([
+                'user_id' => $userId ?? Auth::id(),
+                'action' => $action,
+                'auditable_type' => $auditable ? get_class($auditable) : null,
+                'auditable_id' => $auditable?->getKey(),
+                'description' => $description,
+                'metadata' => $metadata,
+                'ip_address' => request()?->ip(),
+                'user_agent' => request()?->userAgent(),
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 }
