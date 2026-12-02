@@ -117,6 +117,17 @@
                                 </svg>
                                 <span>Parent Portal</span>
                             </a>
+
+                            @if(Auth::user()->isAdmin())
+                                <a href="{{ route('settings.index') }}"
+                                   class="h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition {{ request()->routeIs('settings.*') ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
+                                    <span>Settings</span>
+                                </a>
+                                <a href="{{ route('activity-logs.index') }}"
+                                   class="h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition {{ request()->routeIs('activity-logs.*') ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
+                                    <span>Audit Log</span>
+                                </a>
+                            @endif
                         @endif
                     @endauth
                 </nav>
