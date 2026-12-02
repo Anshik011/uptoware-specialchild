@@ -2,9 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -12,50 +18,13 @@ class AuthController extends Controller
     {
         if (Auth::check()) {
             $user = Auth::user();
-            if ($user->role === 'parent') {
+            if ($user->isParent()) {
                 return redirect()->route('parent.progress');
             }
             return redirect()->route('dashboard');
         }
 
-        // 3 Key Logins requested: Admin, Therapist, Parent
-        $threeLogins = [
-            [
-                'key' => 'admin',
-                'role' => 'Administrator',
-                'title' => 'Admin Login',
-                'name' => 'Admin Director',
-                'email' => 'admin@specialcare.com',
-                'desc' => 'Full access: enquiries, admissions, reports, staff management',
-                'color' => 'indigo',
-                'badge' => 'bg-indigo-100 text-indigo-800 border-indigo-200',
-                'btn_bg' => 'bg-indigo-600 hover:bg-indigo-700 text-white',
-            ],
-            [
-                'key' => 'therapist',
-                'role' => 'Therapist',
-                'title' => 'Therapist Login',
-                'name' => 'Dr. Priya Sharma',
-                'email' => 'priya@specialcare.com',
-                'desc' => 'Diagnostics, CARS evaluations, IEP goals, clinical SOAP notes',
-                'color' => 'teal',
-                'badge' => 'bg-teal-100 text-teal-800 border-teal-200',
-                'btn_bg' => 'bg-teal-600 hover:bg-teal-700 text-white',
-            ],
-            [
-                'key' => 'parent',
-                'role' => 'Parent',
-                'title' => 'Parent Login',
-                'name' => 'Rajesh Gupta (Father of Aarav)',
-                'email' => 'parent@specialcare.com',
-                'desc' => 'Parent Progress Portal: milestones, daily care sheets, home therapy',
-                'color' => 'purple',
-                'badge' => 'bg-purple-100 text-purple-800 border-purple-200',
-                'btn_bg' => 'bg-purple-600 hover:bg-purple-700 text-white',
-            ],
-        ];
-
-        return view('auth.login', compact('threeLogins'));
+        return view('auth.login');
     }
 
     public function login(Request $request)
@@ -67,45 +36,155 @@ class AuthController extends Controller
 
         $remember = $request->boolean('remember');
 
-        if (Auth::attempt($credentials, $remember)) {
-            $request->session()->regenerate();
-            
-            $user = Auth::user();
-            if ($user->role === 'parent') {
-                return redirect()->intended(route('parent.progress'))->with('success', "Welcome back, {$user->name}!");
-            }
-
-            return redirect()->intended(route('dashboard'))->with('success', "Welcome back, {$user->name}!");
+        if (!Auth::attempt($credentials, $remember)) {
+            ActivityLog::record('login_failed', "Failed login attempt for {$credentials['email']}");
+            return back()->withErrors([
+                'email' => 'The provided credentials do not match our records.',
+            ])->onlyInput('email');
         }
 
-        return back()->withErrors([
-            'email' => 'The provided credentials do not match our records.',
-        ])->onlyInput('email');
+        $user = Auth::user();
+
+        if (!$user->is_active) {
+            Auth::logout();
+            return back()->withErrors(['email' => 'Your account is deactivated. Contact your clinic administrator.']);
+        }
+
+        // Check subscription lock for non-owner accounts
+        $expiresAtRaw = config('uptoware.subscription_expires_at');
+        if ($expiresAtRaw && !$user->isOwner()) {
+            $lockAt = Carbon::parse($expiresAtRaw)->endOfDay()->addDays((int) config('uptoware.subscription_grace_days', 5));
+            if (now()->greaterThan($lockAt)) {
+                Auth::logout();
+                return back()->with('error', 'Your clinic subscription has expired. Please contact Uptoware Technologies to renew.');
+            }
+        }
+
+        if ($user->two_factor_enabled) {
+            $code = (string) random_int(100000, 999999);
+            $user->forceFill([
+                'two_factor_code' => $code,
+                'two_factor_expires_at' => now()->addMinutes(10),
+            ])->save();
+
+            try {
+                Mail::raw("Your Uptoware SpecialCare login verification code is: {$code}\nThis code expires in 10 minutes.", function ($msg) use ($user) {
+                    $msg->to($user->email)->subject('Uptoware SpecialCare - 2FA Verification Code');
+                });
+            } catch (\Throwable) {
+                // Mail failure should not crash; admin can check logs or configure SMTP
+            }
+
+            Auth::logout();
+            $request->session()->put('2fa:user_id', $user->id);
+            $request->session()->put('2fa:remember', $remember);
+
+            return redirect()->route('2fa.verify')->with('success', 'A 6-digit verification code has been sent to your email.');
+        }
+
+        $request->session()->regenerate();
+        $user->forceFill(['last_login_at' => now()])->save();
+        ActivityLog::record('login', "User {$user->name} ({$user->role}) signed in", $user, [], $user->id);
+
+        if ($user->isParent()) {
+            return redirect()->intended(route('parent.progress'))->with('success', "Welcome back, {$user->name}!");
+        }
+
+        return redirect()->intended(route('dashboard'))->with('success', "Welcome back, {$user->name}!");
     }
 
-    public function quickLogin($email)
+    public function showTwoFactorForm(Request $request)
     {
-        $user = User::where('email', $email)->first();
-        if ($user) {
-            Auth::login($user);
-            request()->session()->regenerate();
+        if (!$request->session()->has('2fa:user_id')) {
+            return redirect()->route('login');
+        }
+        return view('auth.two-factor');
+    }
 
-            if ($user->role === 'parent') {
-                return redirect()->route('parent.progress')->with('success', "Signed in as {$user->name} (Parent Portal)");
-            }
+    public function verifyTwoFactor(Request $request)
+    {
+        $request->validate(['code' => 'required|string|size:6']);
+        $userId = $request->session()->get('2fa:user_id');
+        $user = $userId ? User::find($userId) : null;
 
-            return redirect()->route('dashboard')->with('success', "Signed in as {$user->name} ({$user->role})");
+        if (!$user || $user->two_factor_code !== $request->code || !$user->two_factor_expires_at || now()->greaterThan($user->two_factor_expires_at)) {
+            return back()->withErrors(['code' => 'Invalid or expired verification code.']);
         }
 
-        return redirect()->route('login')->with('error', 'User account not found.');
+        $user->forceFill([
+            'two_factor_code' => null,
+            'two_factor_expires_at' => null,
+            'last_login_at' => now(),
+        ])->save();
+
+        $remember = (bool) $request->session()->pull('2fa:remember', false);
+        $request->session()->forget('2fa:user_id');
+
+        Auth::login($user, $remember);
+        $request->session()->regenerate();
+
+        ActivityLog::record('login', "User {$user->name} ({$user->role}) signed in with 2FA", $user, [], $user->id);
+
+        return $user->isParent()
+            ? redirect()->intended(route('parent.progress'))->with('success', "Welcome back, {$user->name}!")
+            : redirect()->intended(route('dashboard'))->with('success', "Welcome back, {$user->name}!");
     }
 
     public function logout(Request $request)
     {
+        $user = Auth::user();
+        if ($user) {
+            ActivityLog::record('logout', "User {$user->name} signed out", $user, [], $user->id);
+        }
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
         return redirect()->route('login')->with('success', 'You have been logged out. Sign in to view data.');
+    }
+
+    public function showForgotPasswordForm()
+    {
+        return view('auth.forgot-password');
+    }
+
+    public function sendResetLink(Request $request)
+    {
+        $request->validate(['email' => 'required|email']);
+        $status = Password::sendResetLink($request->only('email'));
+
+        return $status === Password::RESET_LINK_SENT
+            ? back()->with('success', __($status))
+            : back()->withErrors(['email' => __($status)]);
+    }
+
+    public function showResetForm(Request $request, string $token)
+    {
+        return view('auth.reset-password', ['token' => $token, 'email' => $request->email]);
+    }
+
+    public function resetPassword(Request $request)
+    {
+        $request->validate([
+            'token' => 'required',
+            'email' => 'required|email',
+            'password' => 'required|min:8|confirmed',
+        ]);
+
+        $status = Password::reset(
+            $request->only('email', 'password', 'password_confirmation', 'token'),
+            function (User $user, string $password) {
+                $user->forceFill([
+                    'password' => Hash::make($password),
+                    'remember_token' => Str::random(60),
+                ])->save();
+                ActivityLog::record('password_reset', "Password reset for {$user->email}", $user, [], $user->id);
+            }
+        );
+
+        return $status === Password::PASSWORD_RESET
+            ? redirect()->route('login')->with('success', __($status))
+            : back()->withErrors(['email' => [__($status)]]);
     }
 }

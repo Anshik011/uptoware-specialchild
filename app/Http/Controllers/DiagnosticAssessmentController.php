@@ -98,4 +98,40 @@ class DiagnosticAssessmentController extends Controller
         $diagnostic->load(['enquiry', 'assessor', 'student']);
         return view('diagnostics.show', compact('diagnostic'));
     }
+
+    public function edit(DiagnosticAssessment $diagnostic)
+    {
+        $assessors = User::whereIn('role', ['admin', 'lead_therapist', 'therapist'])->get();
+        return view('diagnostics.edit', compact('diagnostic', 'assessors'));
+    }
+
+    public function update(Request $request, DiagnosticAssessment $diagnostic)
+    {
+        $validated = $request->validate([
+            'child_name' => 'required|string|max:255',
+            'assessment_date' => 'required|date',
+            'cars_score' => 'nullable|numeric|min:15|max:60',
+            'isaa_score' => 'nullable|numeric|min:0|max:200',
+            'primary_diagnosis' => 'required|string|max:255',
+            'severity_level' => 'nullable|string|max:100',
+            'speech_evaluation' => 'nullable|string',
+            'motor_evaluation' => 'nullable|string',
+            'behavioral_observations' => 'nullable|string',
+            'recommendation' => 'nullable|string',
+        ]);
+
+        $diagnostic->update($validated);
+        \App\Models\ActivityLog::record('updated', "Updated diagnostic {$diagnostic->assessment_no}", $diagnostic);
+
+        return redirect()->route('diagnostics.show', $diagnostic)->with('success', 'Diagnostic assessment updated.');
+    }
+
+    public function destroy(DiagnosticAssessment $diagnostic)
+    {
+        $no = $diagnostic->assessment_no;
+        $diagnostic->delete();
+        \App\Models\ActivityLog::record('archived', "Archived diagnostic {$no}", $diagnostic);
+
+        return redirect()->route('diagnostics.index')->with('success', "Diagnostic {$no} archived.");
+    }
 }

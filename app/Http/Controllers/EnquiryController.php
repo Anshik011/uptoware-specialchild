@@ -101,4 +101,40 @@ class EnquiryController extends Controller
 
         return redirect()->route('enquiries.show', $enquiry)->with('success', 'Diagnostic assessment successfully scheduled for ' . $dateTime->format('M d, Y h:i A'));
     }
+
+    public function edit(Enquiry $enquiry)
+    {
+        $staff = User::whereIn('role', ['admin', 'lead_therapist', 'therapist', 'receptionist'])->get();
+        return view('enquiries.edit', compact('enquiry', 'staff'));
+    }
+
+    public function update(Request $request, Enquiry $enquiry)
+    {
+        $validated = $request->validate([
+            'child_name' => 'required|string|max:255',
+            'dob' => 'nullable|date',
+            'gender' => 'required|string',
+            'parent_name' => 'required|string|max:255',
+            'parent_phone' => 'required|string|max:30',
+            'parent_email' => 'nullable|email|max:255',
+            'source' => 'nullable|string|max:100',
+            'status' => 'nullable|string|max:50',
+            'notes' => 'nullable|string',
+            'handled_by' => 'nullable|exists:users,id',
+        ]);
+
+        $enquiry->update($validated);
+        \App\Models\ActivityLog::record('updated', "Updated enquiry {$enquiry->enquiry_no}", $enquiry);
+
+        return redirect()->route('enquiries.show', $enquiry)->with('success', 'Enquiry updated successfully.');
+    }
+
+    public function destroy(Enquiry $enquiry)
+    {
+        $no = $enquiry->enquiry_no;
+        $enquiry->delete();
+        \App\Models\ActivityLog::record('archived', "Archived enquiry {$no}", $enquiry);
+
+        return redirect()->route('enquiries.index')->with('success', "Enquiry {$no} archived.");
+    }
 }

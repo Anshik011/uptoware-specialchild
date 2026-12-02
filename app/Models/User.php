@@ -17,14 +17,20 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'is_owner',
         'phone',
         'specialization',
         'is_active',
+        'two_factor_enabled',
+        'two_factor_code',
+        'two_factor_expires_at',
+        'last_login_at',
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
+        'two_factor_code',
     ];
 
     protected function casts(): array
@@ -33,7 +39,46 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'is_owner' => 'boolean',
+            'two_factor_enabled' => 'boolean',
+            'two_factor_expires_at' => 'datetime',
+            'last_login_at' => 'datetime',
         ];
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin' || $this->is_owner;
+    }
+
+    public function isLeadTherapist(): bool
+    {
+        return $this->role === 'lead_therapist';
+    }
+
+    public function isTherapist(): bool
+    {
+        return $this->role === 'therapist';
+    }
+
+    public function isReceptionist(): bool
+    {
+        return $this->role === 'receptionist';
+    }
+
+    public function isParent(): bool
+    {
+        return $this->role === 'parent';
+    }
+
+    public function canAccessBilling(): bool
+    {
+        return in_array($this->role, ['admin', 'receptionist'], true) || $this->is_owner;
+    }
+
+    public function isOwner(): bool
+    {
+        return (bool) $this->is_owner;
     }
 
     public function children()

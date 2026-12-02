@@ -108,4 +108,38 @@ class ParentPortalController extends Controller
             'isParentRole'
         ));
     }
+
+    public function logHomePractice(Request $request)
+    {
+        $validated = $request->validate([
+            'home_practice_id' => 'required|exists:home_practices,id',
+            'student_id' => 'required|exists:students,id',
+            'logged_date' => 'nullable|date',
+            'completed' => 'nullable|boolean',
+            'parent_notes' => 'nullable|string|max:500',
+        ]);
+
+        $student = Student::findOrFail($validated['student_id']);
+        $user = Auth::user();
+        if ($user->isParent() && $student->parent_user_id !== $user->id && $student->guardian_email !== $user->email) {
+            abort(403, 'Unauthorized: You can only log home practice for your own child.');
+        }
+
+        $date = $validated['logged_date'] ?? now()->toDateString();
+
+        \App\Models\HomePracticeLog::updateOrCreate(
+            [
+                'home_practice_id' => $validated['home_practice_id'],
+                'logged_date' => $date,
+            ],
+            [
+                'student_id' => $student->id,
+                'completed' => $request->boolean('completed', true),
+                'parent_notes' => $validated['parent_notes'] ?? null,
+                'logged_by' => $user->id,
+            ]
+        );
+
+        return back()->with('success', 'Home practice logged for ' . \Carbon\Carbon::parse($date)->format('d M Y') . '!');
+    }
 }

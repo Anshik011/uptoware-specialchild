@@ -15,9 +15,35 @@ use Carbon\Carbon;
 
 class StudentController extends Controller
 {
+    protected function authorizeStudentAccess(Student $student): void
+    {
+        $user = auth()->user();
+        if (!$user) {
+            abort(403);
+        }
+        if ($user->isParent() && $student->parent_user_id !== $user->id) {
+            abort(403, 'Unauthorized: Parents can only view their own child.');
+        }
+        if ($user->isTherapist()) {
+            $assigned = $student->primary_educator_id === $user->id
+                || $student->therapySessions()->where('therapist_id', $user->id)->exists();
+            if (!$assigned) {
+                abort(403, 'Unauthorized: You are not assigned to this student.');
+            }
+        }
+    }
+
     public function index(Request $request)
     {
-        $query = Student::with(['educator', 'iepGoals'])->latest();
+        $query = Student::with(['educator', 'iepGoals', 'sessionPacks'])->latest();
+
+        if (auth()->user()?->isTherapist()) {
+            $uid = auth()->id();
+            $query->where(function ($q) use ($uid) {
+                $q->where('primary_educator_id', $uid)
+                  ->orWhereHas('therapySessions', fn ($sq) => $sq->where('therapist_id', $uid));
+            });
+        }
 
         if ($search = $request->query('search')) {
             $query->where(function ($q) use ($search) {
@@ -91,10 +117,15 @@ class StudentController extends Controller
                 $parentUser = User::create([
                     'name' => $validated['guardian_name'],
                     'email' => $validated['guardian_email'],
-                    'password' => Hash::make('parent123'),
+                    'password' => Hash::make(\Illuminate\Support\Str::random(20)),
                     'role' => 'parent',
                     'phone' => $validated['guardian_phone'],
                 ]);
+                try {
+                    \Illuminate\Support\Facades\Password::sendResetLink(['email' => $parentUser->email]);
+                } catch (\Throwable) {
+                    // SMTP may not be configured yet
+                }
             }
             $parentUserId = $parentUser->id;
         }
@@ -146,6 +177,7 @@ class StudentController extends Controller
 
     public function show(Student $student)
     {
+        $this->authorizeStudentAccess($student);
         $student->load([
             'educator',
             'parentUser',
@@ -214,10 +246,13 @@ class StudentController extends Controller
 
     public function addInvoice(Request $request, Student $student)
     {
+        abort_unless(auth()->user()->canAccessBilling(), 403, 'Unauthorized: Therapists cannot access billing.');
+
         $validated = $request->validate([
             'fee_package_id' => 'nullable|exists:fee_packages,id',
             'item_description' => 'required|string|max:255',
             'amount' => 'required|numeric|min:0',
+            'gst_rate' => 'nullable|numeric|min:0|max:28',
             'invoice_date' => 'required|date',
             'due_date' => 'required|date',
             'status' => 'required|string',
@@ -225,12 +260,28 @@ class StudentController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $invoiceNo = 'INV-' . date('Y') . '-' . str_pad((\App\Models\Invoice::count() + 1), 3, '0', STR_PAD_LEFT);
+        $gstRate = (float) ($validated['gst_rate'] ?? 18);
+        $subtotal = (float) $validated['amount'];
+        $gstTotal = round($subtotal * ($gstRate / 100), 2);
+        $cgst = round($gstTotal / 2, 2);
+        $sgst = round($gstTotal - $cgst, 2);
+        $grandTotal = round($subtotal + $gstTotal, 2);
 
-        $student->invoices()->create(array_merge($validated, [
+        $invoiceNo = 'INV-' . date('Y') . '-' . str_pad((\App\Models\Invoice::withTrashed()->count() + 1), 3, '0', STR_PAD_LEFT);
+
+        $invoice = $student->invoices()->create(array_merge($validated, [
             'invoice_no' => $invoiceNo,
+            'subtotal_amount' => $subtotal,
+            'gst_rate' => $gstRate,
+            'cgst_amount' => $cgst,
+            'sgst_amount' => $sgst,
+            'igst_amount' => 0,
+            'amount' => $grandTotal,
+            'payment_mode' => $validated['payment_method'] ?? null,
             'paid_date' => ($validated['status'] === 'paid') ? date('Y-m-d') : null,
         ]));
+
+        \App\Models\ActivityLog::record('created', "Generated invoice {$invoiceNo} (₹{$grandTotal}) for {$student->full_name}", $invoice);
 
         return redirect()->route('students.show', ['student' => $student, 'tab' => 'billing'])
             ->with('success', "Invoice {$invoiceNo} generated successfully!");
@@ -257,10 +308,15 @@ class StudentController extends Controller
 
     public function addTherapySession(Request $request, Student $student)
     {
+        $this->authorizeStudentAccess($student);
+
         $validated = $request->validate([
             'therapy_type' => 'required|string',
+            'session_room' => 'nullable|string|max:100',
             'therapist_id' => 'nullable|exists:users,id',
             'session_date' => 'required|date',
+            'start_time' => 'nullable|string|max:10',
+            'end_time' => 'nullable|string|max:10',
             'duration_minutes' => 'required|integer|min:15|max:180',
             'activities_performed' => 'nullable|string',
             'engagement_level' => 'required|string',
@@ -268,18 +324,51 @@ class StudentController extends Controller
             'parent_summary' => 'required|string',
         ]);
 
+        // Sensory Room & Therapist Conflict Guard
+        if (!empty($validated['start_time']) && !empty($validated['end_time'])) {
+            $conflict = \App\Models\TherapySession::whereDate('session_date', $validated['session_date'])
+                ->whereNotNull('start_time')
+                ->whereNotNull('end_time')
+                ->where('start_time', '<', $validated['end_time'])
+                ->where('end_time', '>', $validated['start_time'])
+                ->where(function ($q) use ($validated) {
+                    if (!empty($validated['therapist_id'])) {
+                        $q->where('therapist_id', $validated['therapist_id']);
+                    }
+                    if (!empty($validated['session_room'])) {
+                        $q->orWhere('session_room', $validated['session_room']);
+                    }
+                })
+                ->first();
+
+            if ($conflict) {
+                return back()->withErrors([
+                    'start_time' => 'Scheduling conflict: The selected therapist or sensory/therapy room is already booked during this time slot.',
+                ])->withInput();
+            }
+        }
+
         $therapistName = null;
         if (!empty($validated['therapist_id'])) {
             $user = User::find($validated['therapist_id']);
             $therapistName = $user ? $user->name : null;
         }
 
-        $student->therapySessions()->create(array_merge($validated, [
+        $session = $student->therapySessions()->create(array_merge($validated, [
             'therapist_name' => $therapistName,
         ]));
 
+        // Auto-deduct 1 session from active prepaid Session Pack if available
+        $pack = $student->activeSessionPack();
+        $packNote = '';
+        if ($pack && $pack->deductSession()) {
+            $packNote = " (1 session deducted from {$pack->name}; {$pack->remaining_sessions} left)";
+        }
+
+        \App\Models\ActivityLog::record('created', "Logged {$session->therapy_type} session for {$student->full_name}", $session);
+
         return redirect()->route('students.show', ['student' => $student, 'tab' => 'therapy'])
-            ->with('success', 'Therapy session logged! Parent summary will be visible on the Parent Portal.');
+            ->with('success', 'Therapy session logged!' . $packNote);
     }
 
     public function addDailyCareLog(Request $request, Student $student)
@@ -303,5 +392,144 @@ class StudentController extends Controller
 
         return redirect()->route('students.show', ['student' => $student, 'tab' => 'daily_log'])
             ->with('success', 'Daily care sheet updated successfully!');
+    }
+
+    public function edit(Student $student)
+    {
+        $this->authorizeStudentAccess($student);
+        $educators = User::whereIn('role', ['admin', 'lead_therapist', 'therapist'])->get();
+        return view('students.edit', compact('student', 'educators'));
+    }
+
+    public function update(Request $request, Student $student)
+    {
+        $this->authorizeStudentAccess($student);
+        $validated = $request->validate([
+            'first_name' => 'required|string|max:100',
+            'last_name' => 'nullable|string|max:100',
+            'classroom_batch' => 'nullable|string|max:100',
+            'primary_educator_id' => 'nullable|exists:users,id',
+            'primary_diagnosis' => 'nullable|string|max:255',
+            'severity_level' => 'nullable|string|max:100',
+            'communication_mode' => 'nullable|string|max:100',
+            'guardian_name' => 'required|string|max:255',
+            'guardian_phone' => 'required|string|max:50',
+            'status' => 'nullable|string|max:50',
+        ]);
+
+        $student->update($validated);
+        \App\Models\ActivityLog::record('updated', "Updated student profile {$student->full_name}", $student);
+
+        return redirect()->route('students.show', $student)->with('success', 'Student profile updated.');
+    }
+
+    public function destroy(Student $student)
+    {
+        abort_unless(auth()->user()->isAdmin() || auth()->user()->isReceptionist(), 403);
+        $name = $student->full_name;
+        $student->delete();
+        \App\Models\ActivityLog::record('archived', "Archived student {$name}", $student);
+
+        return redirect()->route('students.index')->with('success', "Student {$name} archived.");
+    }
+
+    public function updateIepGoal(Request $request, Student $student, IepGoal $goal)
+    {
+        $this->authorizeStudentAccess($student);
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'progress_percentage' => 'required|integer|min:0|max:100',
+            'status' => 'required|string',
+            'evaluator_notes' => 'nullable|string',
+        ]);
+        $goal->update($validated);
+        \App\Models\ActivityLog::record('updated', "Updated IEP goal '{$goal->title}' for {$student->full_name}", $goal);
+
+        return redirect()->route('students.show', ['student' => $student, 'tab' => 'iep'])->with('success', 'IEP Goal updated.');
+    }
+
+    public function destroyIepGoal(Student $student, IepGoal $goal)
+    {
+        $this->authorizeStudentAccess($student);
+        $goal->delete();
+        \App\Models\ActivityLog::record('archived', "Archived IEP goal '{$goal->title}' for {$student->full_name}", $goal);
+
+        return redirect()->route('students.show', ['student' => $student, 'tab' => 'iep'])->with('success', 'IEP Goal archived.');
+    }
+
+    public function destroyTherapySession(Student $student, \App\Models\TherapySession $session)
+    {
+        $this->authorizeStudentAccess($student);
+        $session->delete();
+        \App\Models\ActivityLog::record('archived', "Archived therapy session for {$student->full_name}", $session);
+
+        return redirect()->route('students.show', ['student' => $student, 'tab' => 'therapy'])->with('success', 'Therapy session archived.');
+    }
+
+    public function destroyDailyCareLog(Student $student, \App\Models\DailyCareLog $log)
+    {
+        $this->authorizeStudentAccess($student);
+        $log->delete();
+        \App\Models\ActivityLog::record('archived', "Archived daily care log for {$student->full_name}", $log);
+
+        return redirect()->route('students.show', ['student' => $student, 'tab' => 'daily_log'])->with('success', 'Daily care log archived.');
+    }
+
+    public function destroyInvoice(Student $student, \App\Models\Invoice $invoice)
+    {
+        abort_unless(auth()->user()->canAccessBilling(), 403);
+        $invoice->delete();
+        \App\Models\ActivityLog::record('archived', "Archived invoice {$invoice->invoice_no}", $invoice);
+
+        return redirect()->route('students.show', ['student' => $student, 'tab' => 'billing'])->with('success', 'Invoice archived.');
+    }
+
+    public function addSessionPack(Request $request, Student $student)
+    {
+        abort_unless(auth()->user()->canAccessBilling() || auth()->user()->isLeadTherapist(), 403);
+        $validated = $request->validate([
+            'total_sessions' => 'required|integer|in:10,20,30',
+            'amount' => 'required|numeric|min:0',
+            'purchased_at' => 'required|date',
+            'expires_at' => 'nullable|date',
+            'notes' => 'nullable|string',
+        ]);
+
+        $pack = $student->sessionPacks()->create([
+            'name' => $validated['total_sessions'] . '-Session Pack',
+            'total_sessions' => $validated['total_sessions'],
+            'remaining_sessions' => $validated['total_sessions'],
+            'amount' => $validated['amount'],
+            'status' => 'active',
+            'purchased_at' => $validated['purchased_at'],
+            'expires_at' => $validated['expires_at'] ?? null,
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        \App\Models\ActivityLog::record('created', "Added {$pack->name} for {$student->full_name}", $pack);
+
+        return redirect()->route('students.show', ['student' => $student, 'tab' => 'billing'])
+            ->with('success', "{$pack->name} added ({$pack->remaining_sessions} sessions available).");
+    }
+
+    public function addHomePractice(Request $request, Student $student)
+    {
+        $this->authorizeStudentAccess($student);
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'instructions' => 'nullable|string',
+            'video_url' => 'nullable|url|max:500',
+            'frequency' => 'required|string|max:50',
+        ]);
+
+        $practice = $student->homePractices()->create(array_merge($validated, [
+            'assigned_by' => auth()->id(),
+            'is_active' => true,
+        ]));
+
+        \App\Models\ActivityLog::record('created', "Assigned home practice '{$practice->title}' to {$student->full_name}", $practice);
+
+        return redirect()->route('students.show', ['student' => $student, 'tab' => 'iep'])
+            ->with('success', 'Home practice activity assigned!');
     }
 }

@@ -4,11 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Carbon\Carbon;
 
 class Student extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
         'admission_no',
@@ -106,6 +107,37 @@ class Student extends Model
     public function attendances()
     {
         return $this->hasMany(Attendance::class)->latest('date');
+    }
+
+    public function sessionPacks()
+    {
+        return $this->hasMany(SessionPack::class)->latest('purchased_at');
+    }
+
+    public function activeSessionPack()
+    {
+        return $this->sessionPacks()
+            ->where('status', 'active')
+            ->where('remaining_sessions', '>', 0)
+            ->orderBy('purchased_at')
+            ->first();
+    }
+
+    public function remainingSessionsCount(): int
+    {
+        return (int) $this->sessionPacks()
+            ->where('status', 'active')
+            ->sum('remaining_sessions');
+    }
+
+    public function homePractices()
+    {
+        return $this->hasMany(HomePractice::class)->latest();
+    }
+
+    public function homePracticeLogs()
+    {
+        return $this->hasMany(HomePracticeLog::class)->latest('logged_date');
     }
 }
 

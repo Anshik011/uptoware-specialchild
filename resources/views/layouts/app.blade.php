@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>@yield('title', 'Aura SpecialCare - Autism & Special Child School')</title>
+    <title>@yield('title', 'Uptoware SpecialCare - Autism & Special Child School')</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Plus Jakarta Sans -->
@@ -46,17 +46,13 @@
                 <!-- Left: Brand Logo -->
                 <div class="flex items-center shrink-0">
                     <a href="{{ route('dashboard') }}" class="flex items-center space-x-2.5 group">
-                        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-teal-500 flex items-center justify-center text-white shadow-sm shadow-indigo-500/30 group-hover:scale-105 transition shrink-0">
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M14.828 14.828a4 4 0 01-5.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                        </div>
+                        <img src="{{ asset('images/uptoware-icon.png') }}" alt="Uptoware Technologies" class="w-9 h-9 rounded-xl object-contain shadow-sm group-hover:scale-105 transition shrink-0 bg-white border border-slate-100 p-0.5">
                         <div class="whitespace-nowrap">
                             <div class="flex items-center gap-1.5 leading-none">
-                                <span class="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">Aura SpecialCare</span>
-                                <span class="bg-slate-100 text-slate-600 text-[10px] font-bold px-1.5 py-0.5 rounded">v1.0</span>
+                                <span class="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">Uptoware SpecialCare</span>
+                                <span class="bg-slate-100 text-slate-600 text-[10px] font-bold px-1.5 py-0.5 rounded">v2.0</span>
                             </div>
-                            <span class="text-[11px] text-slate-400 font-semibold tracking-normal block mt-0.5">Autism & Special Child Care</span>
+                            <span class="text-[11px] text-slate-400 font-semibold tracking-normal block mt-0.5">Uptoware Technologies</span>
                         </div>
                     </a>
                 </div>
@@ -210,7 +206,7 @@
     <footer class="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-500 print:hidden">
         <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div class="flex items-center space-x-2">
-                <span class="font-bold text-slate-700">Aura SpecialCare</span>
+                <span class="font-bold text-slate-700">Uptoware SpecialCare</span>
                 <span>•</span>
                 <span>Specialized Autism & SEN Education Platform</span>
             </div>

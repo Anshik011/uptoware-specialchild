@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Clinical Diagnostic Assessments - SpecialCare')
+@section('title', 'Clinical Diagnostic Assessments - Uptoware Technologies')
 
 @section('content')
 <div class="space-y-6">
