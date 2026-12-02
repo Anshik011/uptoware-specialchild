@@ -117,47 +117,53 @@
                                 </svg>
                                 <span>Parent Portal</span>
                             </a>
-
-                            @if(Auth::user()->isAdmin())
-                                <a href="{{ route('settings.index') }}"
-                                   class="h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition {{ request()->routeIs('settings.*') ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
-                                    <span>Settings</span>
-                                </a>
-                                <a href="{{ route('activity-logs.index') }}"
-                                   class="h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition {{ request()->routeIs('activity-logs.*') ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
-                                    <span>Audit Log</span>
-                                </a>
-                            @endif
                         @endif
                     @endauth
                 </nav>
 
-                <!-- Right: Auth User Profile, Logout & Action Button -->
+                <!-- Right: User Dropdown (Settings, Audit Log, Logout) & Action Button -->
                 <div class="flex items-center space-x-2 shrink-0">
                     
                     @auth
-                        <!-- Logged-in User Badge -->
-                        <div class="flex items-center space-x-2 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 shrink-0">
-                            <div class="w-6 h-6 rounded-full bg-indigo-600 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
-                                {{ substr(Auth::user()->name, 0, 1) }}
-                            </div>
-                            <div class="text-left whitespace-nowrap hidden sm:block">
-                                <span class="text-xs font-bold text-slate-800 block leading-tight">{{ Auth::user()->name }}</span>
-                                <span class="text-[10px] font-semibold text-slate-400 capitalize block leading-none">{{ Auth::user()->role }}</span>
+                        <!-- User / Admin Dropdown -->
+                        <div class="relative shrink-0" x-data="{ open: false }" @click.outside="open = false">
+                            <button type="button" @click="open = !open"
+                                    class="flex items-center space-x-2 px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 transition shrink-0">
+                                <div class="w-6 h-6 rounded-full bg-indigo-600 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
+                                    {{ substr(Auth::user()->name, 0, 1) }}
+                                </div>
+                                <div class="text-left whitespace-nowrap hidden sm:block">
+                                    <span class="text-xs font-bold text-slate-800 block leading-tight">{{ Auth::user()->name }}</span>
+                                    <span class="text-[10px] font-semibold text-slate-400 capitalize block leading-none">{{ str_replace('_', ' ', Auth::user()->role) }}</span>
+                                </div>
+                                <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                                </svg>
+                            </button>
+
+                            <div x-show="open" x-transition
+                                 class="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-slate-200 py-1.5 z-50"
+                                 style="display: none;">
+                                @if(Auth::user()->isAdmin())
+                                    <a href="{{ route('settings.index') }}"
+                                       class="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                                        <span>Settings</span>
+                                    </a>
+                                    <a href="{{ route('activity-logs.index') }}"
+                                       class="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                                        <span>Audit Log</span>
+                                    </a>
+                                    <div class="my-1 border-t border-slate-100"></div>
+                                @endif
+                                <form action="{{ route('logout') }}" method="POST">
+                                    @csrf
+                                    <button type="submit"
+                                            class="w-full text-left flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50">
+                                        <span>Logout</span>
+                                    </button>
+                                </form>
                             </div>
                         </div>
-
-                        <!-- Logout Button -->
-                        <form action="{{ route('logout') }}" method="POST" class="inline shrink-0">
-                            @csrf
-                            <button type="submit" title="Sign Out" 
-                                    class="h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-slate-600 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition shadow-2xs">
-                                <svg class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                                </svg>
-                                <span>Logout</span>
-                            </button>
-                        </form>
 
                         @if(Auth::user()->role === 'admin')
                             <!-- Primary Action Button (Admin only) -->
