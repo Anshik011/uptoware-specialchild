@@ -67,7 +67,7 @@
                 </button>
             </form>
 
-            @if(config('uptoware.demo_mode'))
+            @if(config('app.demo_mode', config('uptoware.demo_mode', true)))
                 <div class="mt-6 pt-5 border-t border-slate-200">
                     <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center mb-3">1-Click Demo Access by Role</p>
                     <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -78,7 +78,7 @@
                             ['role' => 'receptionist', 'label' => 'Receptionist', 'cls' => 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'],
                             ['role' => 'parent', 'label' => 'Parent', 'cls' => 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100'],
                         ] as $demo)
-                            <form method="POST" action="{{ route('login.demo') }}">
+                            <form method="POST" action="{{ route('demo.login') }}">
                                 @csrf
                                 <input type="hidden" name="role" value="{{ $demo['role'] }}">
                                 <button type="submit" class="w-full py-2 px-2.5 rounded-xl border text-xs font-bold transition {{ $demo['cls'] }}">

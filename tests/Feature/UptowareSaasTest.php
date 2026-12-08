@@ -198,4 +198,110 @@ class UptowareSaasTest extends TestCase
         $this->assertEquals('paid', $invoice->fresh()->status);
         $this->assertEquals('pay_test_999', $invoice->fresh()->razorpay_payment_id);
     }
+
+    public function test_demo_login_post_redirects_by_role(): void
+    {
+        config(['uptoware.demo_mode' => true]);
+
+        // Test parent role redirects to parent.progress
+        $response = $this->post('/demo-login', ['role' => 'parent']);
+        $response->assertStatus(302);
+        $response->assertRedirect('/parent/progress');
+
+        // Test admin role redirects to dashboard
+        $response = $this->post('/demo-login', ['role' => 'admin']);
+        $response->assertStatus(302);
+        $response->assertRedirect('/dashboard');
+
+        // Test therapist role redirects to dashboard
+        $response = $this->post('/demo-login', ['role' => 'therapist']);
+        $response->assertStatus(302);
+        $response->assertRedirect('/dashboard');
+
+        // Test receptionist role redirects to dashboard
+        $response = $this->post('/demo-login', ['role' => 'receptionist']);
+        $response->assertStatus(302);
+        $response->assertRedirect('/dashboard');
+
+        // Test lead_therapist role redirects to dashboard
+        $response = $this->post('/demo-login', ['role' => 'lead_therapist']);
+        $response->assertStatus(302);
+        $response->assertRedirect('/dashboard');
+    }
+
+    public function test_demo_login_get_never_returns_404(): void
+    {
+        config(['uptoware.demo_mode' => true]);
+
+        // Guest user - should redirect to login (not 404)
+        $response = $this->get('/demo-login');
+        $response->assertStatus(302);
+        $response->assertRedirect('/login');
+
+        // Authenticated parent - should redirect to parent.progress
+        $parent = User::create([
+            'name' => 'Test Parent',
+            'email' => 'parent@test.com',
+            'password' => Hash::make('secret123'),
+            'role' => 'parent',
+        ]);
+        $response = $this->actingAs($parent)->get('/demo-login');
+        $response->assertStatus(302);
+        $response->assertRedirect('/parent/progress');
+
+        // Authenticated admin - should redirect to dashboard
+        $admin = User::create([
+            'name' => 'Test Admin',
+            'email' => 'admin@test.com',
+            'password' => Hash::make('secret123'),
+            'role' => 'admin',
+            'is_owner' => true,
+        ]);
+        $response = $this->actingAs($admin)->get('/demo-login');
+        $response->assertStatus(302);
+        $response->assertRedirect('/dashboard');
+
+        // Authenticated therapist - should redirect to dashboard
+        $therapist = User::create([
+            'name' => 'Test Therapist',
+            'email' => 'therapist@test.com',
+            'password' => Hash::make('secret123'),
+            'role' => 'therapist',
+        ]);
+        $response = $this->actingAs($therapist)->get('/demo-login');
+        $response->assertStatus(302);
+        $response->assertRedirect('/dashboard');
+    }
+
+    public function test_demo_login_disabled_returns_404(): void
+    {
+        config(['uptoware.demo_mode' => false]);
+
+        // POST should return 404 when disabled
+        $response = $this->post('/demo-login', ['role' => 'parent']);
+        $response->assertStatus(404);
+
+        // GET should still work (fallback to login redirect)
+        $response = $this->get('/demo-login');
+        $response->assertStatus(302);
+        $response->assertRedirect('/login');
+    }
+
+    public function test_post_demo_login_ignores_intended_url_and_redirects_by_role(): void
+    {
+        config(['app.demo_mode' => true, 'uptoware.demo_mode' => true]);
+
+        // Even with a stale url.intended in session, POST /demo-login must redirect directly by role
+        $this->withSession(['url.intended' => '/non-existent-stale-url'])
+            ->post('/demo-login', ['role' => 'admin'])
+            ->assertStatus(302)
+            ->assertRedirect('/dashboard');
+
+        $this->post('/logout');
+
+        $this->withSession(['url.intended' => '/dashboard'])
+            ->post('/demo-login', ['role' => 'parent'])
+            ->assertStatus(302)
+            ->assertRedirect('/parent/progress');
+    }
 }

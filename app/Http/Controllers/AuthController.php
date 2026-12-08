@@ -27,6 +27,19 @@ class AuthController extends Controller
         return view('auth.login');
     }
 
+    public function showDemoLogin()
+    {
+        if (Auth::check()) {
+            $user = Auth::user();
+            if ($user->isParent()) {
+                return redirect()->route('parent.progress');
+            }
+            return redirect()->route('dashboard');
+        }
+
+        return redirect()->route('login');
+    }
+
     public function login(Request $request)
     {
         $credentials = $request->validate([
@@ -190,7 +203,7 @@ class AuthController extends Controller
 
     public function demoLogin(Request $request)
     {
-        if (!config('uptoware.demo_mode')) {
+        if (!config('app.demo_mode', true) || !config('uptoware.demo_mode', true)) {
             abort(404);
         }
 
@@ -232,6 +245,7 @@ class AuthController extends Controller
 
         Auth::login($user);
         $request->session()->regenerate();
+        $request->session()->forget('url.intended');
         ActivityLog::record('login', "Demo 1-click login as {$user->name} ({$user->role})", $user, [], $user->id);
 
         return $user->isParent()

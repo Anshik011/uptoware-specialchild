@@ -14,7 +14,10 @@ use Illuminate\Support\Facades\Route;
 // Public Authentication Routes
 Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->name('login.post');
-Route::post('/demo-login', [AuthController::class, 'demoLogin'])->name('login.demo');
+
+// Demo login routes (gated by config('app.demo_mode', true))
+Route::get('/demo-login', [AuthController::class, 'showDemoLogin'])->name('demo.login.fallback');
+Route::post('/demo-login', [AuthController::class, 'demoLogin'])->name('demo.login');
 Route::any('/logout', [AuthController::class, 'logout'])->name('logout');
 
 // 2FA & Password Reset
