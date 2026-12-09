@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\Student;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -241,6 +242,27 @@ class AuthController extends Controller
                 $attrs['is_owner'] = $profile['is_owner'];
             }
             $user = User::create($attrs);
+        }
+
+        // Demo parents need a linked child record, otherwise the parent portal
+        // has nothing to show on live databases that lack seeded students.
+        if ($validated['role'] === 'parent' && !$user->isOwner()
+            && !Student::where('parent_user_id', $user->id)->orWhere('guardian_email', $user->email)->exists()) {
+            Student::create([
+                'admission_no' => 'DEMO-' . $user->id,
+                'parent_user_id' => $user->id,
+                'first_name' => 'Aarav',
+                'last_name' => 'Gupta',
+                'dob' => '2018-05-10',
+                'gender' => 'Male',
+                'admission_date' => today()->toDateString(),
+                'primary_diagnosis' => 'Autism Spectrum Disorder',
+                'guardian_name' => $user->name,
+                'guardian_relation' => 'Father',
+                'guardian_phone' => $user->phone ?: '9876543210',
+                'guardian_email' => $user->email,
+                'status' => 'active',
+            ]);
         }
 
         Auth::login($user);

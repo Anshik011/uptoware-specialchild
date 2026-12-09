@@ -29,7 +29,7 @@ class ParentPortalController extends Controller
                 ])
                 ->get();
 
-            if ($myChildren->isEmpty()) {
+            if ($myChildren->isEmpty() && $user->phone) {
                 // Secondary check by phone if email didn't match
                 $myChildren = Student::where('guardian_phone', $user->phone)
                     ->with([
@@ -43,8 +43,10 @@ class ParentPortalController extends Controller
                     ->get();
             }
 
+            // Render an empty state view instead of redirecting to /login — the login
+            // page bounces authenticated parents back here, causing an infinite loop.
             if ($myChildren->isEmpty()) {
-                return redirect()->route('login')->with('error', 'No student records associated with this parent account.');
+                return view('parent.no-student');
             }
 
             // If parent has multiple children, they can switch only between their own children

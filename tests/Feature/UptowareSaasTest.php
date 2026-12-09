@@ -304,4 +304,29 @@ class UptowareSaasTest extends TestCase
             ->assertStatus(302)
             ->assertRedirect('/parent/progress');
     }
+
+    public function test_parent_without_linked_student_sees_empty_state_not_redirect_loop(): void
+    {
+        $parent = User::create(['name' => 'P2', 'email' => 'p2@test.com', 'password' => Hash::make('secret123'), 'role' => 'parent']);
+
+        $response = $this->actingAs($parent)->get('/parent/progress');
+
+        $response->assertStatus(200);
+        $response->assertViewIs('parent.no-student');
+    }
+
+    public function test_demo_parent_login_links_a_demo_student(): void
+    {
+        config(['app.demo_mode' => true, 'uptoware.demo_mode' => true]);
+
+        $this->post('/demo-login', ['role' => 'parent'])->assertRedirect('/parent/progress');
+
+        $user = User::where('email', 'parent@specialcare.com')->firstOrFail();
+        $this->assertTrue(Student::where('parent_user_id', $user->id)->exists());
+
+        // Parent portal renders the student dashboard, not the empty state
+        $response = $this->actingAs($user)->get('/parent/progress');
+        $response->assertStatus(200);
+        $response->assertViewIs('parent.progress');
+    }
 }
